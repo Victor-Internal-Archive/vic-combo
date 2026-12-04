@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"image/color"
 	"os"
 	"os/exec"
-	"strings"
 	"time"
 
 	"github.com/os-vector/vector-gobot/pkg/vbody"
@@ -175,92 +173,14 @@ func ListenToBody() {
 	}
 }
 
-func StartAnki_Confirm() {
-	c := *CurrentList
-	CurrentList = Confirm_Create_Anki(StartAnki, c)
-	CurrentList.Init()
-}
-
-func StartAnki() {
-	scrnData := vscreen.CreateTextImage("To come back to this menu, go to CCIS and select `MENU` or `BACK TO MENU`. Starting in 3 seconds...")
-	vscreen.SetScreen(scrnData)
-	time.Sleep(time.Second * 4)
-	scrnData = vscreen.CreateTextImage("Stopping body...")
-	vscreen.SetScreen(scrnData)
-	CurrentList.inited = false
-	time.Sleep(time.Second / 3)
-	StopFrameGetter()
-	vbody.StopSpine()
-	scrnData = vscreen.CreateTextImage("Starting anki-robot...")
-	vscreen.SetScreen(scrnData)
-	vscreen.StopLCD()
-	ScreenInited = false
-	BodyInited = false
-	time.Sleep(time.Second / 2)
-	exec.Command("/bin/bash", "-c", "systemctl start anki-robot.target").Run()
-	// watch logcat for clear user data screen
-	cmd := exec.Command("logcat", "-T", "1")
-	stdout, _ := cmd.StdoutPipe()
-	cmd.Start()
-	scanner := bufio.NewScanner(stdout)
-	for scanner.Scan() {
-		line := scanner.Text()
-		//09-17 15:51:52.178  2040  2040 D vic-anim: [@FaceInfoScreenManager] FaceInfoScreenManager.SetScreen.EnteringScreen: (tc5185) : 5
-		if strings.Contains(line, "FaceInfoScreenManager.SetScreen.EnteringScreen") {
-			if strings.Contains(line, " : 5") {
-				break
-			}
-		}
-	}
-	exec.Command("/bin/bash", "-c", "systemctl stop anki-robot.target").Run()
-	time.Sleep(time.Second)
-	CurrentList = Recovery_Create()
-	CurrentList.Init()
-}
-
-func StartRescue_Confirm() {
-	c := *CurrentList
-	CurrentList = Confirm_Create_Anki(StartRescue, c)
-	CurrentList.Init()
-}
-
-func StartRescue() {
-	KillButtonDetect := false
-	// rescue can crash, often
-	HangBody = true
-	scrnData := vscreen.CreateTextImage("vic-rescue will start in 3 seconds. Press the button anytime to return to the menu.")
-	vscreen.SetScreen(scrnData)
-	vscreen.StopLCD()
-	ScreenInited = false
-	time.Sleep(time.Second * 3)
-	cmd := exec.Command("/bin/bash", "-c", "/anki/bin/vic-rescue")
-	go func() {
-		for {
-			frame := GetFrame()
-			if frame.ButtonState || KillButtonDetect {
-				break
-			}
-			time.Sleep(time.Millisecond * 10)
-		}
-		fmt.Println("killing rescue")
-		cmd.Process.Kill()
-	}()
-	cmd.Run()
-	CurrentList = Recovery_Create()
-	CurrentList.Init()
-	time.Sleep(time.Second / 3)
-	HangBody = false
-}
-
 func Reboot_Do() {
-	exec.Command("/bin/bash", "-c", "bootctl f set_active a")
 	scrnData := vscreen.CreateTextImage("Rebooting...")
 	vscreen.SetScreen(scrnData)
 	StopListening = true
 	time.Sleep(time.Second / 2)
 	vbody.StopSpine()
 	vscreen.StopLCD()
-	exec.Command("/bin/bash", "-c", "reboot").Run()
+	exec.Command("/bin/bash", "-c", "reboot recovery").Run()
 }
 
 func Reboot_Create() *List {
@@ -286,6 +206,48 @@ func Reboot_Create() *List {
 	}
 
 	return &Reboot
+}
+
+func Rebooter() {
+	CurrentList = Reboot_Create()
+	CurrentList.Init()
+}
+
+func Fix920_Do() {
+	vscreen.SetScreen(vscreen.CreateTextImage("Fixing 920..."))
+	exec.Command("/usr/bin/bash", "-c", "dd if=/dev/zero of=/dev/block/bootdevice/by-name/userdata").Run()
+	exec.Command("/usr/bin/bash", "-c", "dd if=/dev/zero of=/dev/block/bootdevice/by-name/switchboard").Run()
+	Reboot_Do()
+}
+
+func Fix920_Create() *List {
+	// "ARE YOU SURE?"
+	var Reboot List
+
+	Reboot.Info = "Fix 920?"
+	Reboot.InfoColor = color.RGBA{0, 255, 0, 255}
+	Reboot.ClickFunc = []func(){Fix920_Do, func() {
+		CurrentList = Recovery_Create()
+		CurrentList.Init()
+	}}
+
+	Reboot.Lines = []vscreen.Line{
+		{
+			Text:  "Yes",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
+		{
+			Text:  "No",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
+	}
+
+	return &Reboot
+}
+
+func Fix920() {
+	CurrentList = Fix920_Create()
+	CurrentList.Init()
 }
 
 func ClearUserData_Do() {
@@ -320,69 +282,39 @@ func ClearUserData_Create() *List {
 	return &Reboot
 }
 
-func InstallSelectedOTA(url string) {
-	HangBody = true
-	if ssid, _, _ := getNet(); ssid == "<not connected>" {
-		scrnData := vscreen.CreateTextImage("The robot must first be connected to Wi-Fi.")
-		vscreen.SetScreen(scrnData)
-		time.Sleep(time.Second * 3)
+func ClearUserData() {
+	CurrentList = ClearUserData_Create()
+	CurrentList.Init()
+}
+
+func Install_Unlocked_Recovery_Create() *List {
+	// "ARE YOU SURE?"
+	var Reboot List
+
+	Reboot.Info = "Install Unlock?"
+	Reboot.InfoColor = color.RGBA{0, 255, 0, 255}
+	Reboot.ClickFunc = []func(){install_recovery, func() {
 		CurrentList = Recovery_Create()
 		CurrentList.Init()
-		HangBody = false
-		return
+	}}
+
+	Reboot.Lines = []vscreen.Line{
+		{
+			Text:  "Yes",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
+		{
+			Text:  "No",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
 	}
-	err := StreamOTA(url)
-	if err != nil {
-		fmt.Println(err)
-		if strings.Contains(err.Error(), "button") {
-			CurrentList = Recovery_Create()
-			CurrentList.Init()
-			time.Sleep(time.Second / 3)
-			HangBody = false
-		} else {
-			scrnData := vscreen.CreateTextImage("Error downloading OTA: " + err.Error())
-			vscreen.SetScreen(scrnData)
-			time.Sleep(time.Second * 3)
-			CurrentList = Recovery_Create()
-			CurrentList.Init()
-			HangBody = false
-		}
-	} else {
-		HangBody = false
-		CurrentList = Reboot_Create()
-		CurrentList.Init()
-		time.Sleep(time.Second / 3)
-	}
+
+	return &Reboot
 }
 
-func CheckNetwork() bool {
-	ssid, _, _ := getNet()
-	if ssid == "<not connected>" {
-		HangBody = true
-		scrnData := vscreen.CreateTextImage("The robot must first be connected to Wi-Fi.")
-		vscreen.SetScreen(scrnData)
-		time.Sleep(time.Second * 3)
-		HangBody = false
-		return false
-	}
-	return true
-}
-
-func getNet() (ssid string, ip string, mac string) {
-	out, _ := exec.Command("/bin/bash", "-c", "iwgetid").Output()
-	macaddr, _ := exec.Command("/bin/bash", "-c", `/sbin/ifconfig wlan0 | grep -o -E '([[:xdigit:]]{1,2}:){5}[[:xdigit:]]{1,2}'`).Output()
-	iwcmd := strings.TrimSpace(string(out))
-	if !strings.Contains(iwcmd, "ESSID") {
-		ssid = "<not connected>"
-		ip = "<not connected>"
-		mac = strings.TrimSpace(string(macaddr))
-	} else {
-		ssid = strings.Replace(strings.TrimSpace(strings.Split(iwcmd, "ESSID:")[1]), `"`, "", -1)
-		out, _ = exec.Command("/bin/bash", "-c", `/sbin/ifconfig wlan0 | grep 'inet addr' | cut -d: -f2 | awk '{print $1}'`).Output()
-		ip = strings.TrimSpace(string(out))
-		mac = strings.TrimSpace(string(macaddr))
-	}
-	return ssid, ip, mac
+func Install_Unlocked_Recovery() {
+	CurrentList = Install_Unlocked_Recovery_Create()
+	CurrentList.Init()
 }
 
 func DetectButtonPress() {
@@ -397,113 +329,89 @@ func DetectButtonPress() {
 
 }
 
-func PrintNetworkInfo() {
-	c := *CurrentList
-	ssid, ip, mac := getNet()
-	lines := []string{"SSID: " + ssid, "IP: " + ip, "MAC: " + mac, " ", " ", "> Back"}
-	scrnData := vscreen.CreateTextImageFromSlice(lines)
-	vscreen.SetScreen(scrnData)
-	HangBody = true
-	time.Sleep(time.Second / 3)
-	DetectButtonPress()
-	CurrentList = &c
-	CurrentList.Init()
-	time.Sleep(time.Second / 3)
-	HangBody = false
+func Recovery_Tools_Create() *List {
+	var Test List
+
+	Test.Info = "Utilities"
+	Test.InfoColor = color.RGBA{0, 255, 0, 255}
+
+	Test.ClickFunc = []func(){
+		install_recovery,
+		Fix920,
+	}
+
+	Test.Lines = []vscreen.Line{
+		{
+			Text:  "Unlock Vector",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
+		{
+			Text:  "s",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
+	}
+
+	return &Test
 }
 
-func Rebooter() {
-	CurrentList = Reboot_Create()
+func Recovery_Tools_Do() {
+	CurrentList = Recovery_Tools_Create()
 	CurrentList.Init()
 }
 
-func ClearUserData() {
-	CurrentList = ClearUserData_Create()
+func Utility_Create() *List {
+	var Test List
+
+	Test.Info = "Utilities"
+	Test.InfoColor = color.RGBA{0, 255, 0, 255}
+
+	Test.ClickFunc = []func(){
+		ClearUserData,
+		Fix920,
+	}
+
+	Test.Lines = []vscreen.Line{
+		{
+			Text:  "Clear user data",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
+		{
+			Text:  "Fix 920",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
+	}
+
+	return &Test
+}
+
+func Utility_Do() {
+	CurrentList = Utility_Create()
 	CurrentList.Init()
 }
 
 func Recovery_Create() *List {
 	var Test List
 
-	Test.Info = "Frog's Recovery Menu"
+	Test.Info = "Unlock Utility Menu"
 	Test.InfoColor = color.RGBA{0, 255, 0, 255}
 
 	Test.ClickFunc = []func(){
-		StartAnki_Confirm,
-		ClearUserData,
-		PrintNetworkInfo,
+		Recovery_Tools_Do,
+		func() { Utility_Do() },
 		Rebooter,
 	}
 
 	Test.Lines = []vscreen.Line{
 		{
-			Text:  "Start anki-robot",
+			Text:  "Recovery Tools",
 			Color: color.RGBA{255, 255, 255, 255},
 		},
 		{
-			Text:  "Clear user data",
+			Text:  "Utilities",
 			Color: color.RGBA{255, 255, 255, 255},
 		},
 		{
-			Text:  "Print network info",
-			Color: color.RGBA{255, 255, 255, 255},
-		},
-		{
-			Text:  "Reboot to system_a",
-			Color: color.RGBA{255, 255, 255, 255},
-		},
-		{
-			Text:  "Install OTAs",
-			Color: color.RGBA{255, 255, 255, 255},
-		},
-	}
-
-	return &Test
-}
-
-func Confirm_Create_Anki(do func(), origList List) *List {
-	// "ARE YOU SURE?"
-	var Test List
-
-	Test.Info = "Start anki-robot?"
-	Test.InfoColor = color.RGBA{0, 255, 0, 255}
-	Test.ClickFunc = []func(){do, func() {
-		CurrentList = &origList
-		CurrentList.Init()
-	}}
-
-	Test.Lines = []vscreen.Line{
-		{
-			Text:  "Yes",
-			Color: color.RGBA{255, 255, 255, 255},
-		},
-		{
-			Text:  "No",
-			Color: color.RGBA{255, 255, 255, 255},
-		},
-	}
-
-	return &Test
-}
-
-func Confirm_Install_OTA(do func(), origList List) *List {
-	// "ARE YOU SURE?"
-	var Test List
-
-	Test.Info = "Install this OTA?"
-	Test.InfoColor = color.RGBA{0, 255, 0, 255}
-	Test.ClickFunc = []func(){do, func() {
-		CurrentList = &origList
-		CurrentList.Init()
-	}}
-
-	Test.Lines = []vscreen.Line{
-		{
-			Text:  "Yes",
-			Color: color.RGBA{255, 255, 255, 255},
-		},
-		{
-			Text:  "No",
+			Text:  "Reboot",
 			Color: color.RGBA{255, 255, 255, 255},
 		},
 	}
@@ -517,12 +425,10 @@ func TestIfBodyWorking() {
 	if err != nil {
 		vscreen.InitLCD()
 		vscreen.BlackOut()
-		data := vscreen.CreateTextImage("Error! Not able to communicate with the body. Starting Anki processes...")
+		data := vscreen.CreateTextImage("Error! Not able to communicate with the body. Restart and try again...")
 		vscreen.SetScreen(data)
 		vbody.StopSpine()
 		vscreen.StopLCD()
-		exec.Command("/bin/bash", "-c", "systemctl start anki-robot.target").Run()
-		os.Exit(0)
 	} else {
 		BodyInited = true
 	}
