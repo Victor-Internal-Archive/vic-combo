@@ -1,12 +1,12 @@
 [Unit]
 Description=Recovery menu
-SourcePath=/data/vic-menu/vic-menu
+SourcePath=/bin/vic-menu
 Wants=rampost.service
 After=rampost.service
 
 [Service]
 Type=simple
-ExecStart=/data/vic-menu/vic-menu
+ExecStart=/bin/vic-menu
 Restart=yes
 
 [Install]
