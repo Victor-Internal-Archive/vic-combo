@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/kercre123/vector-gobot/pkg/vbody"
-	"github.com/kercre123/vector-gobot/pkg/vscreen"
+	"github.com/os-vector/vector-gobot/pkg/vbody"
+	"github.com/os-vector/vector-gobot/pkg/vscreen"
 )
 
 var BootProgressKill bool
@@ -148,7 +148,7 @@ func StreamOTA(url string) error {
 
 	// Button listener for cancel
 	go func() {
-		time.Sleep(time.Second*2);
+		time.Sleep(time.Second * 2)
 		buttonChan := vbody.GetButtonChan()
 		for button := range buttonChan {
 			if !button {

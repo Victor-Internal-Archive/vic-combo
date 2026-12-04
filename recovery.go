@@ -8,9 +8,9 @@ import (
 	"os/exec"
 	"strings"
 	"time"
-	"encoding/json"
-	"github.com/kercre123/vector-gobot/pkg/vbody"
-	"github.com/kercre123/vector-gobot/pkg/vscreen"
+
+	"github.com/os-vector/vector-gobot/pkg/vbody"
+	"github.com/os-vector/vector-gobot/pkg/vscreen"
 )
 
 // program which will run in recovery partition
@@ -32,21 +32,6 @@ type List struct {
 	Position  int
 	ClickFunc []func()
 	inited    bool
-}
-
-type OTA struct {
-	Name string
-	URL string
-}
-
-var availableOTAs []OTA
-
-func LoadOTAConfig() error {
-    data, err := os.ReadFile("/data/vic-menu/ota-list.json")
-    if err != nil {
-        return err
-    }
-    return json.Unmarshal(data, &availableOTAs)
 }
 
 func (c *List) MoveDown() {
@@ -444,15 +429,11 @@ func Recovery_Create() *List {
 	Test.InfoColor = color.RGBA{0, 255, 0, 255}
 
 	Test.ClickFunc = []func(){
-       StartAnki_Confirm,
-       ClearUserData,
-       PrintNetworkInfo,
-       Rebooter,
-       func() {
-        	CurrentList = ShowOTAList_Create()
-        	CurrentList.Init()
-       },
-   	} 
+		StartAnki_Confirm,
+		ClearUserData,
+		PrintNetworkInfo,
+		Rebooter,
+	}
 
 	Test.Lines = []vscreen.Line{
 		{
@@ -528,160 +509,6 @@ func Confirm_Install_OTA(do func(), origList List) *List {
 	}
 
 	return &Test
-}
-
-func RefreshOTAListAlt() error {
-	os.Remove("/data/vic-menu/ota-list.json")
-	os.MkdirAll("/data/vic-menu/", 0755)
-
-	cmd := exec.Command("curl", "-o", "/data/vic-menu/ota-list.json", "api.skittle.dev/ota-list.json")
-	return cmd.Run()
-}
-
-func RefreshOTAList() {
-	HangBody = true
-	scrnData := vscreen.CreateTextImage("Refreshing OTA list...")
-	vscreen.SetScreen(scrnData)
-	
-	var err error
-	
-	if _, statErr := os.Stat("/usr/bin/update-ota-list"); statErr == nil {
-		cmd := exec.Command("/usr/bin/update-ota-list")
-		err = cmd.Run()
-	} else {
-		err = RefreshOTAListAlt()
-	}
-	
-	if err != nil {
-		scrnData = vscreen.CreateTextImage("Error refreshing: " + err.Error())
-		vscreen.SetScreen(scrnData)
-		time.Sleep(time.Second * 3)
-	} else {
-		scrnData = vscreen.CreateTextImage("OTA list refreshed!")
-		vscreen.SetScreen(scrnData)
-		time.Sleep(time.Second)
-	}
-	
-	availableOTAs = nil
-	if err := LoadOTAConfig(); err != nil {
-		scrnData = vscreen.CreateTextImage("Error loading: " + err.Error())
-		vscreen.SetScreen(scrnData)
-		time.Sleep(time.Second * 3)
-	}
-	
-	HangBody = false
-}
-
-func ShowOTAListPage(page int) *List {
-    const perPage = 2
-    total := len(availableOTAs)
-    start := page * perPage
-    end := start + perPage
-    if end > total {
-        end = total
-    }
-
-    var l List
-    l.Info = fmt.Sprintf("OTAs %d-%d of %d", start+1, end, total)
-    l.InfoColor = color.RGBA{0, 255, 0, 255}
-
-    // show this page's OTAs
-    for _, ota := range availableOTAs[start:end] {
-        url := ota.URL
-        l.ClickFunc = append(l.ClickFunc, func() {
-            CurrentList = Confirm_Install_OTA(func() {
-                InstallSelectedOTA(url)
-            }, *CurrentList)
-            CurrentList.Init()
-        })
-        l.Lines = append(l.Lines, vscreen.Line{
-            Text:  ota.Name,
-            Color: color.RGBA{255, 255, 255, 255},
-        })
-    }
-
-    // Prev button?
-    if page > 0 {
-        prev := page - 1
-        l.ClickFunc = append(l.ClickFunc, func() {
-            CurrentList = ShowOTAListPage(prev)
-            CurrentList.Init()
-        })
-        l.Lines = append(l.Lines, vscreen.Line{
-            Text:  "< Prev",
-            Color: color.RGBA{255, 255, 255, 255},
-        })
-    }
-
-    // Next button?
-    if end < total {
-        next := page + 1
-        l.ClickFunc = append(l.ClickFunc, func() {
-            CurrentList = ShowOTAListPage(next)
-            CurrentList.Init()
-        })
-        l.Lines = append(l.Lines, vscreen.Line{
-            Text:  "Next >",
-            Color: color.RGBA{255, 255, 255, 255},
-        })
-    }
-
-    // Back to main recovery menu
-    l.ClickFunc = append(l.ClickFunc, func() {
-        CurrentList = Recovery_Create()
-        CurrentList.Init()
-    })
-    l.Lines = append(l.Lines, vscreen.Line{
-        Text:  "Exit",
-        Color: color.RGBA{255, 255, 255, 255},
-    })
-
-    return &l
-}
-
-// entry point remains page 0
-func ShowOTAList_Create() *List {
-
-	if !CheckNetwork() {
-		CurrentList = Recovery_Create()
-		CurrentList.Init()
-		return CurrentList
-	}
-
-	RefreshOTAList()
-	if availableOTAs == nil {
-        if err := LoadOTAConfig(); err != nil {
-            // show an error and return to recovery
-            var errList List
-            errList.Info = "Error loading OTA list"
-            errList.InfoColor = color.RGBA{255, 0, 0, 255}
-            errList.Lines = []vscreen.Line{
-				{Text: err.Error(), Color: errList.InfoColor},
-                {Text: "Refresh and Try Again",   Color: color.RGBA{255, 255, 255, 255}},
-                {Text: "Refresh OTAs",   Color: color.RGBA{255, 255, 255, 255}},
-                {Text: "Back",       Color: color.RGBA{255, 255, 255, 255}},
-            }
-            errList.ClickFunc = []func(){
-                func() {
-                    CurrentList = Recovery_Create()
-                    CurrentList.Init()
-                },
-                func() {
-					CurrentList = ShowOTAListPage(0)
-					CurrentList.Init()
-                },
-                func() {
-                    RefreshOTAList()
-                },
-                func() {
-                    CurrentList = Recovery_Create()
-                    CurrentList.Init()
-                },
-            }
-            return &errList
-        }
-    }
-    return ShowOTAListPage(0)
 }
 
 func TestIfBodyWorking() {
