@@ -118,6 +118,7 @@ func displayRenderer() {
 		}
 		if stop {
 			vscreen.SetScreen(vscreen.CreateTextImage("Done!"))
+			vbody.SetLEDs(vbody.LED_GREEN, vbody.LED_GREEN, vbody.LED_GREEN)
 			time.Sleep(time.Second * 5)
 			select {
 			case stoppedChan <- true:
@@ -235,31 +236,43 @@ func dump(status, zip, dest string, percentageRangeStart, percentageRangeEnd int
 	ofDD.Wait()
 }
 
+func lights_for_rec_type() {
+	switch RecType {
+	case 0:
+		vbody.SetLEDs(vbody.LED_GREEN, vbody.LED_GREEN, vbody.LED_GREEN)
+	case 1:
+		vbody.SetLEDs(vbody.LED_BLUE, vbody.LED_GREEN, vbody.LED_RED)
+	}
+}
+
 func install_recovery() {
 	statusChan = make(chan string)
 	currentPercentageChan = make(chan string)
 	totalPercentageChan = make(chan string)
 	stopChan = make(chan bool)
 	stoppedChan = make(chan bool, 1)
-	vscreen.InitLCD()
 	vscreen.BlackOut()
+	fchan := vbody.GetFrameChan()
 	v2, _ = vscreen.IsMidas()
 	go displayRenderer()
-	time.Sleep(time.Millisecond * 50)
+	time.Sleep(time.Second / 2)
 	updateStatus("Starting...")
+	lights_for_rec_type()
 
-	vbody.InitSpine()
-	fchan := vbody.GetFrameChan()
+	time.Sleep(time.Second * 3)
 
 	for frame := range fchan {
 		if float64(frame.ChargerVoltage) < 3.4 {
 			updateStatus("Put Vector on Charger!")
-			time.Sleep(time.Millisecond * 2000)
+			vbody.SetLEDs(vbody.LED_RED, vbody.LED_OFF, vbody.LED_RED)
+			time.Sleep(time.Second * 2)
 			updateStatus("Try different bricks!")
-			time.Sleep(time.Millisecond * 2000)
+			vbody.SetLEDs(vbody.LED_OFF, vbody.LED_RED, vbody.LED_OFF)
+			time.Sleep(time.Second * 2)
 		} else {
 			updateStatus("Continuing...")
-			time.Sleep(time.Millisecond * 1000)
+			lights_for_rec_type()
+			time.Sleep(time.Second * 1)
 			break
 		}
 	}
@@ -268,11 +281,47 @@ func install_recovery() {
 	updateTotalPercentageRange(0, 100)
 	updateTotalPercentage(0)
 
-	// dump("Writing Recovery", "/anki/recovery.img.gz", "/dev/block/bootdevice/by-name/recovery", 0, 8)
-	// dump("Writing RecoveryFS", "/anki/recoveryfs.img.gz", "/dev/block/bootdevice/by-name/recoveryfs", 9, 100)
+	if ShouldFlashAboot {
+		flash_aboot()
+	} else {
+		vbody.SetLEDs(vbody.LED_OFF, vbody.LED_OFF, vbody.LED_GREEN)
+		updateStatus("Skipping Aboot...")
+		time.Sleep(time.Second)
+	}
+
+	switch RecType {
+	case 0:
+		unlock_rec()
+	case 1:
+		wireos_rec()
+	}
+
 	stopChan <- true
 	<-stoppedChan
 
-	CurrentList = Recovery_Create()
+	CurrentList = Reboot_Create()
 	CurrentList.Init()
+}
+
+func flash_aboot() {
+	vbody.SetLEDs(vbody.LED_OFF, vbody.LED_OFF, vbody.LED_BLUE)
+	dump("Writing ABOOT", "/anki/ankidev-signed.img.gz", "/dev/block/bootdevice/by-name/aboot", 0, 3)
+}
+
+func unlock_rec() {
+	vbody.SetLEDs(vbody.LED_OFF, vbody.LED_BLUE, vbody.LED_GREEN)
+	time.Sleep(time.Second)
+	dump("Writing Recovery", "/anki/recovery.img.gz", "/dev/block/bootdevice/by-name/recovery", 4, 8)
+	time.Sleep(time.Second)
+	vbody.SetLEDs(vbody.LED_BLUE, vbody.LED_GREEN, vbody.LED_GREEN)
+	dump("Writing RecoveryFS", "/anki/recoveryfs.img.gz", "/dev/block/bootdevice/by-name/recoveryfs", 9, 100)
+}
+
+func wireos_rec() {
+	vbody.SetLEDs(vbody.LED_OFF, vbody.LED_BLUE, vbody.LED_GREEN)
+	time.Sleep(time.Second)
+	dump("Writing Recovery", "/anki/recovery.img.gz", "/dev/block/bootdevice/by-name/recovery", 4, 8)
+	time.Sleep(time.Second)
+	vbody.SetLEDs(vbody.LED_BLUE, vbody.LED_GREEN, vbody.LED_GREEN)
+	dump("Writing RecoveryFS", "/anki/recoveryfswireos.img.gz", "/dev/block/bootdevice/by-name/recoveryfs", 9, 100)
 }

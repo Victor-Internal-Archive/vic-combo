@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"image/color"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/os-vector/vector-gobot/pkg/vbody"
@@ -20,6 +22,9 @@ var MaxTM uint32
 var MinTM uint32
 var StopListening bool
 var HangBody bool
+
+var RecType int = 0
+var ShouldFlashAboot bool = true
 
 type List struct {
 	Info      string
@@ -96,6 +101,7 @@ func (c *List) Init() {
 		vscreen.BlackOut()
 		ScreenInited = true
 	}
+	vbody.SetLEDs(0xFF00FF, 0xFFFF00, 0xFF00FF)
 	c.UpdateScreen()
 	c.inited = true
 }
@@ -189,10 +195,13 @@ func Reboot_Create() *List {
 
 	Reboot.Info = "Reboot?"
 	Reboot.InfoColor = color.RGBA{0, 255, 0, 255}
-	Reboot.ClickFunc = []func(){Reboot_Do, func() {
-		CurrentList = Recovery_Create()
-		CurrentList.Init()
-	}}
+	Reboot.ClickFunc = []func(){
+		Reboot_Do,
+		func() {
+			CurrentList = Recovery_Create()
+			CurrentList.Init()
+		},
+	}
 
 	Reboot.Lines = []vscreen.Line{
 		{
@@ -226,10 +235,13 @@ func Fix920_Create() *List {
 
 	Reboot.Info = "Fix 920?"
 	Reboot.InfoColor = color.RGBA{0, 255, 0, 255}
-	Reboot.ClickFunc = []func(){Fix920_Do, func() {
-		CurrentList = Recovery_Create()
-		CurrentList.Init()
-	}}
+	Reboot.ClickFunc = []func(){
+		Fix920_Do,
+		func() {
+			CurrentList = Recovery_Create()
+			CurrentList.Init()
+		},
+	}
 
 	Reboot.Lines = []vscreen.Line{
 		{
@@ -263,10 +275,13 @@ func ClearUserData_Create() *List {
 
 	Reboot.Info = "Clear user data?"
 	Reboot.InfoColor = color.RGBA{0, 255, 0, 255}
-	Reboot.ClickFunc = []func(){ClearUserData_Do, func() {
-		CurrentList = Recovery_Create()
-		CurrentList.Init()
-	}}
+	Reboot.ClickFunc = []func(){
+		ClearUserData_Do,
+		func() {
+			CurrentList = Recovery_Create()
+			CurrentList.Init()
+		},
+	}
 
 	Reboot.Lines = []vscreen.Line{
 		{
@@ -287,16 +302,52 @@ func ClearUserData() {
 	CurrentList.Init()
 }
 
+func Install_WireOS_Recovery_Create() *List {
+	// "ARE YOU SURE?"
+	var Reboot List
+	RecType = 1
+	Reboot.Info = "Install WireRec?"
+	Reboot.InfoColor = color.RGBA{0, 255, 0, 255}
+	Reboot.ClickFunc = []func(){
+		install_recovery,
+		func() {
+			CurrentList = Recovery_Create()
+			CurrentList.Init()
+		},
+	}
+
+	Reboot.Lines = []vscreen.Line{
+		{
+			Text:  "Yes",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
+		{
+			Text:  "No",
+			Color: color.RGBA{255, 255, 255, 255},
+		},
+	}
+
+	return &Reboot
+}
+
+func Install_WireOS_Recovery() {
+	CurrentList = Install_WireOS_Recovery_Create()
+	CurrentList.Init()
+}
+
 func Install_Unlocked_Recovery_Create() *List {
 	// "ARE YOU SURE?"
 	var Reboot List
-
+	RecType = 0
 	Reboot.Info = "Install Unlock?"
 	Reboot.InfoColor = color.RGBA{0, 255, 0, 255}
-	Reboot.ClickFunc = []func(){install_recovery, func() {
-		CurrentList = Recovery_Create()
-		CurrentList.Init()
-	}}
+	Reboot.ClickFunc = []func(){
+		install_recovery,
+		func() {
+			CurrentList = Recovery_Create()
+			CurrentList.Init()
+		},
+	}
 
 	Reboot.Lines = []vscreen.Line{
 		{
@@ -336,8 +387,8 @@ func Recovery_Tools_Create() *List {
 	Test.InfoColor = color.RGBA{0, 255, 0, 255}
 
 	Test.ClickFunc = []func(){
-		install_recovery,
-		Fix920,
+		Install_Unlocked_Recovery,
+		Install_WireOS_Recovery,
 	}
 
 	Test.Lines = []vscreen.Line{
@@ -346,7 +397,7 @@ func Recovery_Tools_Create() *List {
 			Color: color.RGBA{255, 255, 255, 255},
 		},
 		{
-			Text:  "s",
+			Text:  "WireOS Recovery",
 			Color: color.RGBA{255, 255, 255, 255},
 		},
 	}
@@ -434,16 +485,47 @@ func TestIfBodyWorking() {
 	}
 }
 
+func check_aboot() {
+	cmd := exec.Command("cat", "/proc/cmdline")
+	stdout, _ := cmd.StdoutPipe()
+	cmd.Start()
+	scanner := bufio.NewScanner(stdout)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.Contains(line, "anki.dev") {
+			fmt.Println("Not Flashing Aboot")
+			ShouldFlashAboot = false
+			break
+		} else {
+			fmt.Println("Will Flash Aboot")
+			ShouldFlashAboot = true
+			break
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		fmt.Println("Error scanning cmdline:", err)
+	}
+}
+
 func main() {
+	check_aboot()
 	TestIfBodyWorking()
-	vbody.SetLEDs(vbody.LED_OFF, vbody.LED_OFF, vbody.LED_OFF)
+	vbody.SetLEDs(vbody.LED_OFF, vbody.LED_OFF, 0xFF00FF)
 	vbody.SetMotors(0, 0, -100, -100)
-	time.Sleep(time.Second * 2)
+	time.Sleep(time.Second)
+	vbody.SetLEDs(vbody.LED_OFF, 0xFFFF00, 0xFF00FF)
 	vbody.SetMotors(0, 0, 0, 0)
+	time.Sleep(time.Second)
+	vbody.SetLEDs(0xFF00FF, 0xFFFF00, 0xFF00FF)
 	time.Sleep(time.Second)
 	vbody.SetMotors(0, 0, 0, 150)
 	go func() {
-		time.Sleep(time.Second * 2)
+		vbody.SetLEDs(0xFF00FF, vbody.LED_OFF, 0xFF00FF)
+		time.Sleep(time.Second / 2)
+		vbody.SetLEDs(vbody.LED_OFF, 0xFFFF00, vbody.LED_OFF)
+		time.Sleep(time.Second / 2)
+		vbody.SetLEDs(0xFF00FF, vbody.LED_OFF, 0xFF00FF)
+		time.Sleep(time.Second / 2)
 		vbody.SetMotors(0, 0, 0, 0)
 	}()
 	CurrentList = Recovery_Create()
